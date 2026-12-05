@@ -1,6 +1,6 @@
 # Multi-Model Deep Learning Notebook
 
-This repository contains `i220589.ipynb`, a multi-task machine learning notebook with three separate experiments:
+This repository contains [i220589.ipynb](./i220589.ipynb), a multi-task machine learning notebook with three separate experiments:
 
 1. Signature identification and forgery classification
 2. MNIST handwritten-digit generation using PixelCNN
@@ -223,7 +223,7 @@ alllines.txt
 i220589.ipynb
 ```
 
-4. Run `i220589.ipynb` from top to bottom.
+4. Run [i220589.ipynb](./i220589.ipynb) from top to bottom.
 
 The notebook uses `./data` for the automatically downloaded MNIST dataset.
 
