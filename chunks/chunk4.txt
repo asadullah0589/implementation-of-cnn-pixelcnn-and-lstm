@@ -1,0 +1,93 @@
+# =============================
+# STEP 4A: MANUAL FEATURE EXTRACTION - HOG
+# =============================
+from skimage.feature import hog
+from skimage import exposure
+
+def extract_hog_features(images, orientations=9, pixels_per_cell=(8, 8),
+                        cells_per_block=(2, 2), visualize=False):
+    """
+    Extract HOG (Histogram of Oriented Gradients) features
+    
+    Args:
+        images: Array of grayscale images
+        orientations: Number of orientation bins
+        pixels_per_cell: Size of a cell
+        cells_per_block: Number of cells in each block
+        visualize: Whether to return HOG visualization
+    
+    Returns:
+        HOG features array
+    """
+    hog_features = []
+    hog_images = [] if visualize else None
+    
+    print(f"Extracting HOG features from {len(images)} images...")
+    
+    for i, img in enumerate(images):
+        if i % 1000 == 0:
+            print(f"  Processing image {i}/{len(images)}")
+        
+        # Extract HOG features
+        if visualize:
+            features, hog_image = hog(img, 
+                                     orientations=orientations,
+                                     pixels_per_cell=pixels_per_cell,
+                                     cells_per_block=cells_per_block,
+                                     visualize=True,
+                                     channel_axis=None)
+            hog_images.append(hog_image)
+        else:
+            features = hog(img, 
+                          orientations=orientations,
+                          pixels_per_cell=pixels_per_cell,
+                          cells_per_block=cells_per_block,
+                          visualize=False,
+                          channel_axis=None)
+        
+        hog_features.append(features)
+    
+    if visualize:
+        return np.array(hog_features), hog_images
+    return np.array(hog_features)
+
+print("\n" + "="*70)
+print("STEP 4A: EXTRACTING HOG FEATURES")
+print("="*70)
+
+# Extract HOG features for a few samples with visualization
+sample_indices = np.random.choice(len(train_images_processed), 3, replace=False)
+sample_images = train_images_processed[sample_indices]
+
+_, hog_visualizations = extract_hog_features(sample_images, visualize=True)
+
+# Visualize HOG features
+fig, axes = plt.subplots(2, 3, figsize=(12, 7))
+
+for i in range(3):
+    # Original image
+    axes[0, i].imshow(sample_images[i], cmap='gray')
+    axes[0, i].set_title(f'Original Image {i+1}', fontsize=10)
+    axes[0, i].axis('off')
+    
+    # HOG visualization
+    hog_image_rescaled = exposure.rescale_intensity(hog_visualizations[i], in_range=(0, 10))
+    axes[1, i].imshow(hog_image_rescaled, cmap='gray')
+    axes[1, i].set_title(f'HOG Features {i+1}', fontsize=10)
+    axes[1, i].axis('off')
+
+plt.suptitle('HOG Feature Extraction Visualization', fontsize=14, fontweight='bold')
+plt.tight_layout()
+plt.savefig('hog_visualization.png', dpi=150, bbox_inches='tight')
+print("✓ Saved: hog_visualization.png")
+plt.show()
+
+# Extract HOG features for all training and test images
+print("\nExtracting HOG features for all images...")
+train_hog_features = extract_hog_features(train_images_processed)
+test_hog_features = extract_hog_features(test_images_processed)
+
+print(f"\nHOG Features Shape:")
+print(f"  Training: {train_hog_features.shape}")
+print(f"  Test: {test_hog_features.shape}")
+print(f"  Feature vector length: {train_hog_features.shape[1]}")

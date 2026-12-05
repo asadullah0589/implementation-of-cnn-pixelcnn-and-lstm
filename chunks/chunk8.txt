@@ -1,0 +1,248 @@
+# =============================
+# STEP 6: FINAL COMPARISON, CONFUSION MATRICES & COMPREHENSIVE VISUALIZATIONS
+# =============================
+from sklearn.metrics import confusion_matrix, ConfusionMatrixDisplay
+import matplotlib.pyplot as plt
+import matplotlib.gridspec as gridspec
+import numpy as np
+
+print("\n" + "="*70)
+print("STEP 6: FINAL COMPARISON & COMPREHENSIVE VISUALIZATIONS")
+print("="*70)
+
+# =============================
+# 6A: Consolidated Metrics Table
+# =============================
+print("\n[1/5] Building consolidated metrics summary...")
+
+# All model results collected
+results = {
+    'CNN'          : {'acc': cnn_accuracy,  'prec': cnn_precision,  'rec': cnn_recall,  'f1': cnn_f1},
+    'SVM  + HOG'   : {'acc': svm_hog_acc,   'prec': svm_hog_precision,  'rec': svm_hog_recall,  'f1': svm_hog_f1},
+    'RF   + HOG'   : {'acc': rf_hog_acc,    'prec': rf_hog_precision,   'rec': rf_hog_recall,   'f1': rf_hog_f1},
+    'LR   + HOG'   : {'acc': lr_hog_acc,    'prec': lr_hog_precision,   'rec': lr_hog_recall,   'f1': lr_hog_f1},
+    'SVM  + SIFT'  : {'acc': svm_sift_acc,  'prec': svm_sift_precision, 'rec': svm_sift_recall, 'f1': svm_sift_f1},
+    'RF   + SIFT'  : {'acc': rf_sift_acc,   'prec': rf_sift_precision,  'rec': rf_sift_recall,  'f1': rf_sift_f1},
+    'LR   + SIFT'  : {'acc': lr_sift_acc,   'prec': lr_sift_precision,  'rec': lr_sift_recall,  'f1': lr_sift_f1},
+}
+
+print("\n  {'Model':<16} {'Accuracy':>10} {'Precision':>11} {'Recall':>9} {'F1-Score':>10}")
+print("  " + "-"*60)
+for model_name, metrics in results.items():
+    print(f"  {model_name:<16} {metrics['acc']:>10.4f} {metrics['prec']:>11.4f} "
+          f"{metrics['rec']:>9.4f} {metrics['f1']:>10.4f}")
+
+best_model = max(results, key=lambda k: results[k]['acc'])
+print(f"\n  🏆 Best Model by Accuracy: {best_model}  ({results[best_model]['acc']:.4f})")
+best_f1_model = max(results, key=lambda k: results[k]['f1'])
+print(f"  🏆 Best Model by F1-Score : {best_f1_model}  ({results[best_f1_model]['f1']:.4f})")
+
+# =============================
+# 6B: Comprehensive Grouped Bar Chart (all models, all metrics)
+# =============================
+print("\n[2/5] Plotting comprehensive comparison bar chart...")
+
+model_labels = list(results.keys())
+accs   = [results[m]['acc']  for m in model_labels]
+precs  = [results[m]['prec'] for m in model_labels]
+recs   = [results[m]['rec']  for m in model_labels]
+f1s    = [results[m]['f1']   for m in model_labels]
+
+x     = np.arange(len(model_labels))
+width = 0.18
+
+fig, ax = plt.subplots(figsize=(16, 7))
+b1 = ax.bar(x - 1.5*width, accs,  width, label='Accuracy',  color='steelblue',   alpha=0.88)
+b2 = ax.bar(x - 0.5*width, precs, width, label='Precision', color='darkorange',  alpha=0.88)
+b3 = ax.bar(x + 0.5*width, recs,  width, label='Recall',    color='forestgreen', alpha=0.88)
+b4 = ax.bar(x + 1.5*width, f1s,   width, label='F1-Score',  color='crimson',     alpha=0.88)
+
+for bars in [b1, b2, b3, b4]:
+    for bar in bars:
+        h = bar.get_height()
+        ax.annotate(f'{h:.3f}',
+                    xy=(bar.get_x() + bar.get_width()/2, h),
+                    xytext=(0, 3), textcoords='offset points',
+                    ha='center', va='bottom', fontsize=7.5, rotation=90)
+
+ax.set_xlabel('Model', fontsize=12)
+ax.set_ylabel('Score', fontsize=12)
+ax.set_title('All Models — Performance Comparison\n(CNN, HOG+Classifiers, SIFT+Classifiers | Trained on Augmented Dataset)',
+             fontsize=13, fontweight='bold')
+ax.set_xticks(x)
+ax.set_xticklabels(model_labels, fontsize=10, rotation=20, ha='right')
+ax.set_ylim(0, 1.18)
+ax.legend(fontsize=10, loc='upper right')
+ax.grid(axis='y', alpha=0.3)
+
+plt.tight_layout()
+plt.savefig('all_models_comparison.png', dpi=150, bbox_inches='tight')
+print("✓ Saved: all_models_comparison.png")
+plt.show()
+
+# =============================
+# 6C: Feature Method Accuracy Comparison (HOG vs SIFT vs CNN)
+# =============================
+print("\n[3/5] Plotting feature-method comparison...")
+
+fig, axes = plt.subplots(1, 3, figsize=(16, 6), sharey=True)
+
+feature_groups = {
+    'HOG'  : {'SVM': svm_hog_acc,  'RF': rf_hog_acc,  'LR': lr_hog_acc},
+    'SIFT' : {'SVM': svm_sift_acc, 'RF': rf_sift_acc, 'LR': lr_sift_acc},
+    'CNN'  : {'CNN': cnn_accuracy},
+}
+colors_map = {'SVM': 'steelblue', 'RF': 'darkorange', 'LR': 'forestgreen', 'CNN': 'crimson'}
+
+for ax, (feat_name, clfs) in zip(axes, feature_groups.items()):
+    names  = list(clfs.keys())
+    values = list(clfs.values())
+    cols   = [colors_map[n] for n in names]
+    bars   = ax.bar(names, values, color=cols, alpha=0.85, width=0.5)
+    for bar in bars:
+        h = bar.get_height()
+        ax.text(bar.get_x() + bar.get_width()/2, h + 0.01,
+                f'{h:.4f}', ha='center', va='bottom', fontsize=10, fontweight='bold')
+    ax.set_title(f'{feat_name} Features', fontsize=12, fontweight='bold')
+    ax.set_ylabel('Accuracy', fontsize=11)
+    ax.set_ylim(0, 1.1)
+    ax.grid(axis='y', alpha=0.3)
+
+plt.suptitle('Accuracy by Feature Extraction Method\n(Trained on Augmented Dataset)',
+             fontsize=14, fontweight='bold')
+plt.tight_layout()
+plt.savefig('feature_method_accuracy.png', dpi=150, bbox_inches='tight')
+print("✓ Saved: feature_method_accuracy.png")
+plt.show()
+
+# =============================
+# 6D: Confusion Matrices (best model per feature type)
+# =============================
+print("\n[4/5] Plotting confusion matrices for best models...")
+
+# Identify best classifier per feature type
+hog_best_acc  = max(svm_hog_acc, rf_hog_acc, lr_hog_acc)
+sift_best_acc = max(svm_sift_acc, rf_sift_acc, lr_sift_acc)
+
+if hog_best_acc == svm_hog_acc:
+    hog_best_name, hog_best_preds = 'SVM + HOG',  svm_hog_preds
+elif hog_best_acc == rf_hog_acc:
+    hog_best_name, hog_best_preds = 'RF + HOG',   rf_hog_preds
+else:
+    hog_best_name, hog_best_preds = 'LR + HOG',   lr_hog_preds
+
+if sift_best_acc == svm_sift_acc:
+    sift_best_name, sift_best_preds = 'SVM + SIFT', svm_sift_preds
+elif sift_best_acc == rf_sift_acc:
+    sift_best_name, sift_best_preds = 'RF + SIFT',  rf_sift_preds
+else:
+    sift_best_name, sift_best_preds = 'LR + SIFT',  lr_sift_preds
+
+conf_models = [
+    ('CNN',            test_labels, cnn_test_preds,   cnn_accuracy),
+    (hog_best_name,    test_labels, hog_best_preds,   hog_best_acc),
+    (sift_best_name,   test_labels, sift_best_preds,  sift_best_acc),
+]
+
+# Limit confusion matrix display to at most 30 classes for readability
+MAX_CM_CLASSES = 30
+unique_test_labels = np.unique(test_labels)
+display_classes = unique_test_labels[:MAX_CM_CLASSES]
+
+fig, axes = plt.subplots(1, 3, figsize=(22, 7))
+
+for ax, (name, true_lbls, pred_lbls, acc) in zip(axes, conf_models):
+    # Filter to display_classes only for readability
+    mask = np.isin(true_lbls, display_classes)
+    t = true_lbls[mask]
+    p = pred_lbls[mask]
+    cm = confusion_matrix(t, p, labels=display_classes)
+
+    im = ax.imshow(cm, interpolation='nearest', cmap='Blues')
+    ax.set_title(f'{name}\nAcc: {acc:.4f}  (top {len(display_classes)} classes shown)',
+                 fontsize=11, fontweight='bold')
+    ax.set_xlabel('Predicted Label', fontsize=10)
+    ax.set_ylabel('True Label',      fontsize=10)
+
+    tick_step = max(1, len(display_classes) // 10)
+    ax.set_xticks(range(0, len(display_classes), tick_step))
+    ax.set_yticks(range(0, len(display_classes), tick_step))
+    ax.set_xticklabels(display_classes[::tick_step], rotation=90, fontsize=7)
+    ax.set_yticklabels(display_classes[::tick_step], fontsize=7)
+
+    plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+
+plt.suptitle('Confusion Matrices — Best Model per Feature Type', fontsize=14, fontweight='bold')
+plt.tight_layout()
+plt.savefig('confusion_matrices.png', dpi=150, bbox_inches='tight')
+print("✓ Saved: confusion_matrices.png")
+plt.show()
+
+# =============================
+# 6E: Radar / Spider Chart — Metric comparison across all models
+# =============================
+print("\n[5/5] Plotting radar chart for metric comparison...")
+
+from matplotlib.patches import FancyArrowPatch
+import matplotlib.cm as cm
+
+categories = ['Accuracy', 'Precision', 'Recall', 'F1-Score']
+N = len(categories)
+angles = [n / float(N) * 2 * np.pi for n in range(N)]
+angles += angles[:1]   # close the polygon
+
+fig, ax = plt.subplots(figsize=(9, 9), subplot_kw=dict(polar=True))
+
+color_list = cm.tab10(np.linspace(0, 1, len(results)))
+
+for (model_name, metrics), color in zip(results.items(), color_list):
+    values = [metrics['acc'], metrics['prec'], metrics['rec'], metrics['f1']]
+    values += values[:1]
+    ax.plot(angles, values, linewidth=2, linestyle='solid', label=model_name, color=color)
+    ax.fill(angles, values, alpha=0.07, color=color)
+
+ax.set_xticks(angles[:-1])
+ax.set_xticklabels(categories, fontsize=12, fontweight='bold')
+ax.set_ylim(0, 1)
+ax.set_yticks([0.2, 0.4, 0.6, 0.8, 1.0])
+ax.set_yticklabels(['0.2', '0.4', '0.6', '0.8', '1.0'], fontsize=9, color='grey')
+ax.grid(color='grey', linestyle='--', linewidth=0.5, alpha=0.7)
+
+ax.set_title('Model Metric Comparison — Radar Chart\n(Trained on Augmented Dataset)',
+             fontsize=13, fontweight='bold', pad=20)
+ax.legend(loc='upper right', bbox_to_anchor=(1.35, 1.15), fontsize=9)
+
+plt.tight_layout()
+plt.savefig('radar_comparison.png', dpi=150, bbox_inches='tight')
+print("✓ Saved: radar_comparison.png")
+plt.show()
+
+# =============================
+# Final Summary Print
+# =============================
+print("\n" + "="*70)
+print("FINAL RESULTS SUMMARY")
+print("="*70)
+print(f"\n  {'Model':<16} {'Accuracy':>10} {'Precision':>11} {'Recall':>9} {'F1-Score':>10}")
+print("  " + "-"*60)
+for model_name, metrics in sorted(results.items(), key=lambda x: x[1]['acc'], reverse=True):
+    marker = " ← BEST" if model_name == best_model else ""
+    print(f"  {model_name:<16} {metrics['acc']:>10.4f} {metrics['prec']:>11.4f} "
+          f"{metrics['rec']:>9.4f} {metrics['f1']:>10.4f}{marker}")
+
+print(f"\n  Saved visualizations:")
+saved_files = [
+    'all_models_comparison.png',
+    'feature_method_accuracy.png',
+    'confusion_matrices.png',
+    'radar_comparison.png',
+    'hog_classifier_comparison.png',
+    'sift_classifier_comparison.png',
+    'cnn_training_curves.png',
+]
+for f in saved_files:
+    print(f"    ✓ {f}")
+
+print("\n" + "="*70)
+print("ALL STEPS COMPLETE — SIGNATURE RECOGNITION PIPELINE FINISHED!")
+print("="*70)

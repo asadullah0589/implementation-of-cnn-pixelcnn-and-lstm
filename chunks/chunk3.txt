@@ -1,0 +1,314 @@
+# =============================
+# STEP 2: DATA AUGMENTATION + PREPROCESSING
+# =============================
+import cv2
+import numpy as np
+from PIL import Image
+from torchvision import transforms
+from tqdm import tqdm
+import shutil
+
+# Define augmented dataset path
+TRAIN_PATH_AUGMENTED = os.path.join(BASE_PATH, "train_augmented")
+
+def create_augmented_dataset(source_dir, output_dir, augmentations_per_image=6):
+    """
+    Create an augmented dataset with multiple variations of each image.
+    
+    Args:
+        source_dir: Original training directory (e.g., 'sign_data/train')
+        output_dir: Where to save augmented dataset (e.g., 'sign_data/train_augmented')
+        augmentations_per_image: Number of augmented versions per original image
+    """
+    
+    # Check if augmented dataset already exists
+    if os.path.exists(output_dir):
+        print(f"\n✓ Augmented dataset already exists at: {output_dir}")
+        user_input = input("Do you want to recreate it? (yes/no): ").strip().lower()
+        if user_input == 'yes':
+            shutil.rmtree(output_dir)
+            print(f"✓ Removed existing augmented dataset")
+        else:
+            print(f"✓ Using existing augmented dataset")
+            return
+    
+    print(f"\n{'='*70}")
+    print(f"DATASET AUGMENTATION")
+    print(f"{'='*70}")
+    print(f"Source: {source_dir}")
+    print(f"Output: {output_dir}")
+    print(f"Augmentations per image: {augmentations_per_image}")
+    print(f"{'='*70}\n")
+    
+    # Create output directory
+    os.makedirs(output_dir, exist_ok=True)
+    
+    # Define augmentation transforms
+    augmentation_transforms = [
+        # Original image
+        transforms.Compose([
+            transforms.Resize((128, 128)),
+        ]),
+        # Rotation variations
+        transforms.Compose([
+            transforms.Resize((128, 128)),
+            transforms.RandomRotation(degrees=(-15, 15)),
+        ]),
+        # Translation variations
+        transforms.Compose([
+            transforms.Resize((128, 128)),
+            transforms.RandomAffine(degrees=0, translate=(0.1, 0.1)),
+        ]),
+        # Rotation + Translation
+        transforms.Compose([
+            transforms.Resize((128, 128)),
+            transforms.RandomRotation(degrees=(-10, 10)),
+            transforms.RandomAffine(degrees=0, translate=(0.08, 0.08)),
+        ]),
+        # Scale variations
+        transforms.Compose([
+            transforms.Resize((128, 128)),
+            transforms.RandomAffine(degrees=0, scale=(0.9, 1.1)),
+        ]),
+        # Combined transformations
+        transforms.Compose([
+            transforms.Resize((128, 128)),
+            transforms.RandomRotation(degrees=(-12, 12)),
+            transforms.RandomAffine(degrees=0, translate=(0.05, 0.05), scale=(0.95, 1.05)),
+        ]),
+    ]
+    
+    # Use only the number of transforms requested
+    augmentation_transforms = augmentation_transforms[:augmentations_per_image]
+    
+    # Get all class folders
+    class_folders = sorted([f for f in os.listdir(source_dir) 
+                           if os.path.isdir(os.path.join(source_dir, f))])
+    
+    total_original = 0
+    total_augmented = 0
+    
+    # Process each class
+    for class_name in tqdm(class_folders, desc="Processing classes"):
+        source_class_path = os.path.join(source_dir, class_name)
+        output_class_path = os.path.join(output_dir, class_name)
+        os.makedirs(output_class_path, exist_ok=True)
+        
+        # Get all images in this class
+        image_files = [f for f in os.listdir(source_class_path) 
+                      if f.lower().endswith(('.png', '.jpg', '.jpeg'))]
+        
+        for img_file in image_files:
+            img_path = os.path.join(source_class_path, img_file)
+            img = Image.open(img_path).convert('L')
+            
+            total_original += 1
+            
+            # Create augmented versions
+            for aug_idx, transform in enumerate(augmentation_transforms):
+                # Apply augmentation
+                augmented_img = transform(img)
+                
+                # Generate filename
+                base_name = os.path.splitext(img_file)[0]
+                ext = os.path.splitext(img_file)[1]
+                if aug_idx == 0:
+                    # Keep original with same name
+                    output_filename = img_file
+                else:
+                    # Add suffix for augmented versions
+                    output_filename = f"{base_name}_aug{aug_idx}{ext}"
+                
+                # Save augmented image
+                output_path = os.path.join(output_class_path, output_filename)
+                augmented_img.save(output_path)
+                total_augmented += 1
+    
+    print(f"\n{'='*70}")
+    print(f"AUGMENTATION COMPLETE!")
+    print(f"{'='*70}")
+    print(f"Original images: {total_original}")
+    print(f"Total images after augmentation: {total_augmented}")
+    print(f"Expansion factor: {total_augmented/total_original:.1f}x")
+    print(f"{'='*70}\n")
+
+# Create augmented dataset
+print("\n" + "="*70)
+print("STEP 2: DATA AUGMENTATION")
+print("="*70)
+
+create_augmented_dataset(TRAIN_PATH, TRAIN_PATH_AUGMENTED, augmentations_per_image=6)
+
+# Load augmented training data
+print("\nLoading augmented training data...")
+train_images_aug, train_labels_aug, train_class_names_aug, train_class_to_idx_aug = load_dataset(
+    TRAIN_PATH_AUGMENTED, global_class_to_idx, include_forgeries=True
+)
+
+print(f"\nAugmented Training set: {len(train_images_aug)} images")
+print(f"Original Training set: {len(train_images)} images")
+print(f"Expansion factor: {len(train_images_aug)/len(train_images):.1f}x")
+
+# Visualize augmented samples
+print("\nVisualizing augmented samples...")
+
+fig, axes = plt.subplots(2, 6, figsize=(18, 6))
+
+# Select one class
+sample_class_idx = list(train_class_to_idx.values())[0]
+idx_to_class = {idx: name for name, idx in train_class_to_idx_aug.items()}
+sample_class_name = idx_to_class.get(sample_class_idx, f"Class {sample_class_idx}")
+
+# Find images from this class in original and augmented
+orig_indices = [i for i, label in enumerate(train_labels) if label == sample_class_idx]
+aug_indices = [i for i, label in enumerate(train_labels_aug) if label == sample_class_idx]
+
+# Show first 6 augmented versions
+for i in range(6):
+    if i < len(aug_indices):
+        img = train_images_aug[aug_indices[i]]
+        if len(img.shape) == 3:
+            img_display = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        else:
+            img_display = img
+        
+        axes[0, i].imshow(img_display, cmap='gray')
+        axes[0, i].set_title(f'Aug {i+1}', fontsize=10)
+        axes[0, i].axis('off')
+
+# Show original for comparison
+for i in range(6):
+    if i < len(orig_indices):
+        img = train_images[orig_indices[i]]
+        if len(img.shape) == 3:
+            img_display = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        else:
+            img_display = img
+        
+        axes[1, i].imshow(img_display, cmap='gray')
+        axes[1, i].set_title(f'Original {i+1}', fontsize=10)
+        axes[1, i].axis('off')
+
+plt.suptitle(f'Augmented vs Original - Class: {sample_class_name}', fontsize=14, fontweight='bold')
+plt.tight_layout()
+plt.savefig('augmentation_comparison.png', dpi=150, bbox_inches='tight')
+print("✓ Saved: augmentation_comparison.png")
+plt.show()
+
+# =============================
+# PREPROCESSING IMAGES
+# =============================
+def preprocess_images(images, target_size=(128, 128), normalize=True, 
+                     convert_grayscale=True, apply_threshold=False):
+    """
+    Preprocess images for model training
+    
+    Args:
+        images: List/array of images
+        target_size: Target size (height, width)
+        normalize: Whether to normalize pixel values to [0, 1]
+        convert_grayscale: Whether to convert to grayscale
+        apply_threshold: Whether to apply binary thresholding
+    
+    Returns:
+        Preprocessed images array
+    """
+    processed_images = []
+    
+    for img in images:
+        # Convert to grayscale if needed
+        if convert_grayscale and len(img.shape) == 3:
+            img_gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        else:
+            img_gray = img
+        
+        # Resize to uniform size
+        img_resized = cv2.resize(img_gray, target_size)
+        
+        # Apply thresholding (optional - can enhance signature boundaries)
+        if apply_threshold:
+            _, img_resized = cv2.threshold(img_resized, 127, 255, cv2.THRESH_BINARY)
+        
+        # Normalize pixel values
+        if normalize:
+            img_resized = img_resized.astype(np.float32) / 255.0
+        
+        processed_images.append(img_resized)
+    
+    return np.array(processed_images)
+
+print("\n" + "="*70)
+print("STEP 3: PREPROCESSING IMAGES")
+print("="*70)
+
+# Preprocess training and test images
+TARGET_SIZE = (128, 128)
+
+# For augmented training data
+train_images_processed = preprocess_images(train_images_aug, 
+                                          target_size=TARGET_SIZE,
+                                          normalize=False,
+                                          convert_grayscale=True,
+                                          apply_threshold=False)
+
+# For test data
+test_images_processed = preprocess_images(test_images, 
+                                         target_size=TARGET_SIZE,
+                                         normalize=False,
+                                         convert_grayscale=True,
+                                         apply_threshold=False)
+
+print(f"\nPreprocessed training images shape: {train_images_processed.shape}")
+print(f"Preprocessed test images shape: {test_images_processed.shape}")
+print(f"Pixel value range: [{train_images_processed.min()}, {train_images_processed.max()}]")
+
+# For CNN - normalized version
+train_images_normalized = train_images_processed.astype(np.float32) / 255.0
+test_images_normalized = test_images_processed.astype(np.float32) / 255.0
+
+# Update labels to use augmented labels
+train_labels = train_labels_aug
+class_names = all_class_names
+class_to_idx = global_class_to_idx
+
+print(f"Normalized pixel value range: [{train_images_normalized.min()}, {train_images_normalized.max()}]")
+print(f"Final training samples: {len(train_labels)}")
+print(f"Final test samples: {len(test_labels)}")
+
+# =============================
+# VISUALIZATION: Before/After Preprocessing
+# =============================
+def visualize_preprocessing(original_imgs, processed_imgs, num_samples=6):
+    """Show before/after preprocessing"""
+    
+    fig, axes = plt.subplots(2, num_samples, figsize=(15, 5))
+    
+    indices = np.random.choice(len(original_imgs), num_samples, replace=False)
+    
+    for i, idx in enumerate(indices):
+        # Original
+        orig = original_imgs[idx]
+        if len(orig.shape) == 3:
+            orig_display = cv2.cvtColor(orig, cv2.COLOR_BGR2RGB)
+        else:
+            orig_display = orig
+        
+        axes[0, i].imshow(orig_display, cmap='gray' if len(orig.shape) == 2 else None)
+        axes[0, i].set_title(f'Original\n{orig.shape}', fontsize=9)
+        axes[0, i].axis('off')
+        
+        # Processed
+        proc = processed_imgs[idx]
+        axes[1, i].imshow(proc, cmap='gray')
+        axes[1, i].set_title(f'Processed\n{proc.shape}', fontsize=9)
+        axes[1, i].axis('off')
+    
+    plt.suptitle('Image Preprocessing: Before vs After', fontsize=14, fontweight='bold')
+    plt.tight_layout()
+    plt.savefig('preprocessing_comparison.png', dpi=150, bbox_inches='tight')
+    print("✓ Saved: preprocessing_comparison.png")
+    plt.show()
+
+visualize_preprocessing(train_images_aug, train_images_processed)
+
+print("\n✓ Data augmentation and preprocessing completed!")

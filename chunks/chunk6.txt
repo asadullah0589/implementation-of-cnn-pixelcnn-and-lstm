@@ -1,0 +1,352 @@
+# =============================
+# STEP 4: CNN FEATURE EXTRACTION & CLASSIFICATION (PYTORCH)
+# =============================
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import torch.optim as optim
+from torch.utils.data import Dataset, DataLoader, TensorDataset
+from torch.amp import GradScaler
+from tqdm import tqdm
+import time
+
+print("\n" + "="*70)
+print("STEP 4: BUILDING AND TRAINING CNN MODEL (PYTORCH)")
+print("="*70)
+
+# train_images_normalized and test_images_normalized come from chunk3 (augmented pipeline)
+# train_labels = train_labels_aug (augmented labels, set at end of chunk3)
+# test_labels remains original test labels
+
+# Prepare data for PyTorch
+# Convert to tensors and add channel dimension
+train_images_tensor = torch.FloatTensor(train_images_normalized).unsqueeze(1)  # (N, 1, H, W)
+test_images_tensor  = torch.FloatTensor(test_images_normalized).unsqueeze(1)
+train_labels_tensor = torch.LongTensor(train_labels)
+test_labels_tensor  = torch.LongTensor(test_labels)
+
+print(f"\nPyTorch Tensor Shapes:")
+print(f"  Training images  (augmented): {train_images_tensor.shape}")
+print(f"  Training labels  (augmented): {train_labels_tensor.shape}")
+print(f"  Test images     (original)  : {test_images_tensor.shape}")
+print(f"  Test labels     (original)  : {test_labels_tensor.shape}")
+
+# Create datasets and dataloaders
+train_dataset = TensorDataset(train_images_tensor, train_labels_tensor)
+test_dataset  = TensorDataset(test_images_tensor,  test_labels_tensor)
+
+BATCH_SIZE = 16
+train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True,  num_workers=0)
+test_loader  = DataLoader(test_dataset,  batch_size=BATCH_SIZE, shuffle=False, num_workers=0)
+
+num_classes = len(class_names)
+print(f"\n  Number of classes : {num_classes}")
+print(f"  Batch size        : {BATCH_SIZE}")
+print(f"  Training batches  : {len(train_loader)}  ({len(train_dataset)} augmented samples)")
+print(f"  Test batches      : {len(test_loader)}  ({len(test_dataset)} samples)")
+
+# =============================
+# CNN Model Architecture
+# =============================
+class SignatureCNN(nn.Module):
+    def __init__(self, num_classes):
+        super(SignatureCNN, self).__init__()
+
+        # Block 1: 1 -> 32
+        self.conv1_1 = nn.Conv2d(1, 32, kernel_size=3, padding=1)
+        self.bn1_1   = nn.BatchNorm2d(32)
+        self.conv1_2 = nn.Conv2d(32, 32, kernel_size=3, padding=1)
+        self.bn1_2   = nn.BatchNorm2d(32)
+
+        # Block 2: 32 -> 64
+        self.conv2_1 = nn.Conv2d(32, 64, kernel_size=3, padding=1)
+        self.bn2_1   = nn.BatchNorm2d(64)
+        self.conv2_2 = nn.Conv2d(64, 64, kernel_size=3, padding=1)
+        self.bn2_2   = nn.BatchNorm2d(64)
+
+        # Block 3: 64 -> 128
+        self.conv3_1 = nn.Conv2d(64, 128, kernel_size=3, padding=1)
+        self.bn3_1   = nn.BatchNorm2d(128)
+        self.conv3_2 = nn.Conv2d(128, 128, kernel_size=3, padding=1)
+        self.bn3_2   = nn.BatchNorm2d(128)
+
+        # Block 4: 128 -> 256
+        self.conv4_1 = nn.Conv2d(128, 256, kernel_size=3, padding=1)
+        self.bn4_1   = nn.BatchNorm2d(256)
+        self.conv4_2 = nn.Conv2d(256, 256, kernel_size=3, padding=1)
+        self.bn4_2   = nn.BatchNorm2d(256)
+
+        self.pool         = nn.MaxPool2d(2, 2)
+        self.dropout_conv = nn.Dropout2d(0.3)
+
+        # After 4 pooling layers: 128 -> 64 -> 32 -> 16 -> 8
+        self._to_linear = 256 * 8 * 8
+
+        # Fully connected layers
+        self.fc1     = nn.Linear(self._to_linear, 512)
+        self.bn_fc1  = nn.BatchNorm1d(512)
+        self.dropout1 = nn.Dropout(0.5)
+
+        self.fc2     = nn.Linear(512, 256)
+        self.bn_fc2  = nn.BatchNorm1d(256)
+        self.dropout2 = nn.Dropout(0.5)
+
+        self.fc3 = nn.Linear(256, num_classes)
+
+    def forward(self, x):
+        # Block 1
+        x = F.relu(self.bn1_1(self.conv1_1(x)))
+        x = F.relu(self.bn1_2(self.conv1_2(x)))
+        x = self.pool(x)
+        x = self.dropout_conv(x)
+
+        # Block 2
+        x = F.relu(self.bn2_1(self.conv2_1(x)))
+        x = F.relu(self.bn2_2(self.conv2_2(x)))
+        x = self.pool(x)
+        x = self.dropout_conv(x)
+
+        # Block 3
+        x = F.relu(self.bn3_1(self.conv3_1(x)))
+        x = F.relu(self.bn3_2(self.conv3_2(x)))
+        x = self.pool(x)
+        x = self.dropout_conv(x)
+
+        # Block 4
+        x = F.relu(self.bn4_1(self.conv4_1(x)))
+        x = F.relu(self.bn4_2(self.conv4_2(x)))
+        x = self.pool(x)
+        x = self.dropout_conv(x)
+
+        # Flatten
+        x = x.view(x.size(0), -1)
+
+        # FC layers
+        x = F.relu(self.bn_fc1(self.fc1(x)))
+        x = self.dropout1(x)
+        x = F.relu(self.bn_fc2(self.fc2(x)))
+        x = self.dropout2(x)
+        x = self.fc3(x)
+
+        return x
+
+# Initialize model
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+print(f"\nUsing device: {device}")
+
+model = SignatureCNN(num_classes=num_classes).to(device)
+
+total_params     = sum(p.numel() for p in model.parameters())
+trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+print(f"Total parameters    : {total_params:,}")
+print(f"Trainable parameters: {trainable_params:,}")
+
+# =============================
+# Training Setup
+# =============================
+criterion = nn.CrossEntropyLoss()
+optimizer = optim.Adam(model.parameters(), lr=0.01, weight_decay=1e-4)
+scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode='min', factor=0.5, patience=5)
+scaler    = GradScaler('cuda' if torch.cuda.is_available() else 'cpu')
+
+# =============================
+# Training Loop
+# =============================
+NUM_EPOCHS          = 30
+EARLY_STOP_PATIENCE = 15
+
+train_losses = []
+train_accs   = []
+test_losses  = []
+test_accs    = []
+best_test_acc    = 0.0
+patience_counter = 0
+
+print("\n" + "="*70)
+print("STARTING CNN TRAINING  (augmented training set)")
+print("="*70 + "\n")
+
+start_time = time.time()
+
+for epoch in range(NUM_EPOCHS):
+
+    # ===== TRAINING =====
+    model.train()
+    running_loss = 0.0
+    correct = 0
+    total   = 0
+
+    print(f"Epoch [{epoch+1}/{NUM_EPOCHS}]")
+    print("-" * 70)
+
+    train_pbar = tqdm(
+        train_loader,
+        desc=f"  Train",
+        unit="batch",
+        bar_format="{l_bar}{bar:35}{r_bar}"
+    )
+
+    for batch_idx, (imgs, labels) in enumerate(train_pbar):
+        imgs, labels = imgs.to(device), labels.to(device)
+
+        optimizer.zero_grad()
+
+        with torch.amp.autocast(device_type='cuda' if torch.cuda.is_available() else 'cpu'):
+            outputs = model(imgs)
+            loss    = criterion(outputs, labels)
+
+        scaler.scale(loss).backward()
+        scaler.step(optimizer)
+        scaler.update()
+
+        running_loss += loss.item()
+        _, preds = torch.max(outputs, 1)
+        correct  += (preds == labels).sum().item()
+        total    += labels.size(0)
+
+        train_pbar.set_postfix({
+            'loss': f'{loss.item():.4f}',
+            'acc' : f'{100.*correct/total:.1f}%',
+            'lr'  : f'{optimizer.param_groups[0]["lr"]:.6f}'
+        })
+
+    epoch_train_loss = running_loss / len(train_loader)
+    epoch_train_acc  = correct / total
+    train_losses.append(epoch_train_loss)
+    train_accs.append(epoch_train_acc)
+
+    # ===== VALIDATION =====
+    model.eval()
+    running_loss = 0.0
+    correct = 0
+    total   = 0
+    all_labels_list = []
+    all_preds_list  = []
+
+    test_pbar = tqdm(
+        test_loader,
+        desc=f"  Valid",
+        unit="batch",
+        bar_format="{l_bar}{bar:35}{r_bar}"
+    )
+
+    with torch.no_grad():
+        for batch_idx, (imgs, labels) in enumerate(test_pbar):
+            imgs, labels = imgs.to(device), labels.to(device)
+
+            with torch.amp.autocast(device_type='cuda' if torch.cuda.is_available() else 'cpu'):
+                outputs = model(imgs)
+                loss    = criterion(outputs, labels)
+
+            running_loss += loss.item()
+            _, preds = torch.max(outputs, 1)
+            correct  += (preds == labels).sum().item()
+            total    += labels.size(0)
+
+            all_labels_list.extend(labels.cpu().numpy())
+            all_preds_list.extend(preds.cpu().numpy())
+
+            test_pbar.set_postfix({
+                'loss': f'{loss.item():.4f}',
+                'acc' : f'{100.*correct/total:.1f}%'
+            })
+
+    epoch_test_loss = running_loss / len(test_loader)
+    epoch_test_acc  = correct / total
+    test_losses.append(epoch_test_loss)
+    test_accs.append(epoch_test_acc)
+
+    # Learning rate scheduling
+    old_lr = optimizer.param_groups[0]['lr']
+    scheduler.step(epoch_test_loss)
+    new_lr = optimizer.param_groups[0]['lr']
+
+    # Save best model
+    if epoch_test_acc > best_test_acc:
+        best_test_acc = epoch_test_acc
+        torch.save({
+            'epoch'              : epoch,
+            'model_state_dict'   : model.state_dict(),
+            'optimizer_state_dict': optimizer.state_dict(),
+            'test_acc'           : best_test_acc,
+        }, 'best_cnn_model.pth')
+        print(f"\n  ✓ New best model saved! → Test Acc: {best_test_acc:.4f} ({100*best_test_acc:.2f}%)")
+        patience_counter = 0
+    else:
+        patience_counter += 1
+
+    # Epoch summary
+    print(f"\n  Epoch {epoch+1} Summary")
+    print(f"    Train → Loss: {epoch_train_loss:.4f} | Acc: {epoch_train_acc:.4f} ({100*epoch_train_acc:.2f}%)")
+    print(f"    Valid → Loss: {epoch_test_loss:.4f} | Acc: {epoch_test_acc:.4f} ({100*epoch_test_acc:.2f}%)")
+    if new_lr < old_lr:
+        print(f"    ⚡ LR reduced: {old_lr:.6f} → {new_lr:.6f}")
+    print(f"    Best Valid Acc so far: {best_test_acc:.4f} ({100*best_test_acc:.2f}%)")
+    print(f"    Early-stop patience : {patience_counter}/{EARLY_STOP_PATIENCE}")
+    print("=" * 70 + "\n")
+
+    if patience_counter >= EARLY_STOP_PATIENCE:
+        print(f"Early stopping triggered after {epoch+1} epochs.")
+        break
+
+end_time      = time.time()
+training_time = end_time - start_time
+
+print("\n" + "="*70)
+print("CNN TRAINING COMPLETED!")
+print("="*70)
+print(f"  Training time    : {training_time/60:.2f} minutes")
+print(f"  Best Test Acc    : {best_test_acc:.4f} ({100*best_test_acc:.2f}%)")
+print(f"  Final Test Acc   : {test_accs[-1]:.4f} ({100*test_accs[-1]:.2f}%)")
+print(f"  Model saved as   : best_cnn_model.pth")
+print("="*70 + "\n")
+
+# Store final predictions for chunk8 evaluation
+cnn_test_labels = np.array(all_labels_list)
+cnn_test_preds  = np.array(all_preds_list)
+
+# CNN Metrics
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
+
+cnn_accuracy  = accuracy_score(cnn_test_labels, cnn_test_preds)
+cnn_precision = precision_score(cnn_test_labels, cnn_test_preds, average='macro', zero_division=0)
+cnn_recall    = recall_score(cnn_test_labels, cnn_test_preds, average='macro', zero_division=0)
+cnn_f1        = f1_score(cnn_test_labels, cnn_test_preds, average='macro', zero_division=0)
+
+print("CNN Final Metrics (on original test set):")
+print(f"  Accuracy  : {cnn_accuracy:.4f} ({100*cnn_accuracy:.2f}%)")
+print(f"  Precision : {cnn_precision:.4f}")
+print(f"  Recall    : {cnn_recall:.4f}")
+print(f"  F1-Score  : {cnn_f1:.4f}")
+print("="*70 + "\n")
+
+# =============================
+# Plot CNN Training Curves
+# =============================
+fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+
+epochs_ran = range(1, len(train_losses) + 1)
+
+# Loss
+axes[0].plot(epochs_ran, train_losses, label='Train Loss',      marker='o', linewidth=2, markersize=4)
+axes[0].plot(epochs_ran, test_losses,  label='Validation Loss', marker='s', linewidth=2, markersize=4)
+axes[0].set_xlabel('Epoch', fontsize=12)
+axes[0].set_ylabel('Loss',  fontsize=12)
+axes[0].set_title('CNN Training & Validation Loss', fontsize=14, fontweight='bold')
+axes[0].legend(fontsize=10)
+axes[0].grid(True, alpha=0.3)
+
+# Accuracy
+axes[1].plot(epochs_ran, [100*a for a in train_accs], label='Train Accuracy',      marker='o', linewidth=2, markersize=4)
+axes[1].plot(epochs_ran, [100*a for a in test_accs],  label='Validation Accuracy', marker='s', linewidth=2, markersize=4)
+axes[1].set_xlabel('Epoch',        fontsize=12)
+axes[1].set_ylabel('Accuracy (%)', fontsize=12)
+axes[1].set_title('CNN Training & Validation Accuracy', fontsize=14, fontweight='bold')
+axes[1].legend(fontsize=10)
+axes[1].grid(True, alpha=0.3)
+
+plt.suptitle('CNN Training Curves (Trained on Augmented Dataset)', fontsize=13, fontstyle='italic')
+plt.tight_layout()
+plt.savefig('cnn_training_curves.png', dpi=150, bbox_inches='tight')
+print("✓ Saved: cnn_training_curves.png")
+plt.show()

@@ -1,0 +1,100 @@
+# =============================
+# VISUALIZATION: Sample Signatures
+# =============================
+def visualize_sample_signatures(images, labels, class_to_idx, num_samples=12):
+    """Display sample signatures from different classes"""
+    
+    fig, axes = plt.subplots(3, 4, figsize=(15, 10))
+    axes = axes.ravel()
+    
+    # Create reverse mapping
+    idx_to_class = {idx: name for name, idx in class_to_idx.items()}
+    
+    # Select random samples from different classes
+    unique_labels = np.unique(labels)
+    selected_indices = []
+    
+    for i in range(min(num_samples, len(unique_labels))):
+        class_label = unique_labels[i]
+        class_indices = np.where(labels == class_label)[0]
+        selected_idx = np.random.choice(class_indices)
+        selected_indices.append(selected_idx)
+    
+    for idx, ax_idx in enumerate(selected_indices):
+        img = images[ax_idx]
+        label = labels[ax_idx]
+        class_name = idx_to_class.get(label, f"Class {label}")
+        
+        # Convert BGR to RGB for display
+        if len(img.shape) == 3:
+            img_display = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        else:
+            img_display = img
+        
+        axes[idx].imshow(img_display, cmap='gray' if len(img.shape) == 2 else None)
+        axes[idx].set_title(f"{class_name}", fontsize=9)
+        axes[idx].axis('off')
+    
+    # Hide unused subplots
+    for idx in range(len(selected_indices), len(axes)):
+        axes[idx].axis('off')
+    
+    plt.suptitle('Sample Signatures from Different Classes', fontsize=16, fontweight='bold')
+    plt.tight_layout()
+    plt.savefig('sample_signatures.png', dpi=150, bbox_inches='tight')
+    print("✓ Saved: sample_signatures.png")
+    plt.show()
+
+# Visualize samples
+print("\n" + "="*70)
+print("VISUALIZATION: SAMPLE SIGNATURES")
+print("="*70)
+visualize_sample_signatures(train_images, train_labels, train_class_to_idx)
+
+# =============================
+# VISUALIZATION: Class Distribution
+# =============================
+def plot_class_distribution(labels, class_to_idx, title, filename):
+    """Plot distribution of samples across classes"""
+    
+    # Create reverse mapping
+    idx_to_class = {idx: name for name, idx in class_to_idx.items()}
+    
+    label_counts = Counter(labels)
+    
+    plt.figure(figsize=(14, 6))
+    
+    # Bar plot
+    sorted_labels = sorted(label_counts.keys())
+    counts = [label_counts[i] for i in sorted_labels]
+    
+    plt.bar(range(len(counts)), counts, color='steelblue', alpha=0.7)
+    plt.xlabel('Class Index', fontsize=12)
+    plt.ylabel('Number of Samples', fontsize=12)
+    plt.title(title, fontsize=14, fontweight='bold')
+    plt.xticks(range(0, len(counts), max(1, len(counts)//20)), 
+               range(0, len(counts), max(1, len(counts)//20)))
+    plt.grid(axis='y', alpha=0.3)
+    
+    # Add statistics
+    textstr = f'Total Classes: {len(counts)}\n'
+    textstr += f'Total Samples: {sum(counts)}\n'
+    textstr += f'Avg Samples/Class: {np.mean(counts):.1f}\n'
+    textstr += f'Min: {min(counts)}, Max: {max(counts)}'
+    
+    plt.text(0.02, 0.98, textstr, transform=plt.gca().transAxes,
+             fontsize=10, verticalalignment='top',
+             bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.5))
+    
+    plt.tight_layout()
+    plt.savefig(filename, dpi=150, bbox_inches='tight')
+    print(f"✓ Saved: {filename}")
+    plt.show()
+
+# Plot distributions
+plot_class_distribution(train_labels, train_class_to_idx, 
+                       'Training Set - Class Distribution', 
+                       'train_distribution.png')
+plot_class_distribution(test_labels, test_class_to_idx, 
+                       'Test Set - Class Distribution', 
+                       'test_distribution.png')
